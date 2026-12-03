@@ -99,6 +99,24 @@ test('preorders merge procurement, preserve holds across sales and convert exact
   assert.equal((await Medicine.findById(med.id)).stockQuantity, 2);
 });
 
+test('two-branch pilot keeps receipts, reservations, sales, patient orders and billing in their branch', async () => {
+  const north = await batch('Two-branch pilot item');
+  const south = await Medicine.create({ name: north.name, batchNumber: north.batchNumber, stockQuantity: 12,
+    sellPrice: 12, purchasePrice: 8, expiryDate: north.expiryDate, pharmacy: other._id });
+  const reservation = await request('buyer', 'POST', '/preorders', { medicineId: north.id, quantity: 3 }, 201);
+  const purchase = await Restock.findOne({ pharmacy: branch._id, 'items.medicine': north._id });
+  await request('supplier', 'PATCH', '/suppliers/orders/' + purchase.id, { status: 'Delivered' });
+  assert.equal(await heldQuantity(north._id), 3);
+  const sale = await request('outside', 'POST', '/orders/pos', { medicines: [{ medicine: south.id, quantity: 2 }] }, 201);
+  assert.equal(sale.pharmacy, other.id);
+  assert.equal(await heldQuantity(north._id), 3);
+  const { order } = await request('buyer', 'POST', '/preorders/' + reservation._id + '/convert', {});
+  assert.equal((await Medicine.findById(north.id)).stockQuantity, 0);
+  assert.equal((await Medicine.findById(south.id)).stockQuantity, 10);
+  await request('outside', 'GET', '/orders/' + order._id, undefined, 404);
+  await request('outside', 'GET', '/subscriptions/pharmacy/me?pharmacyId=' + branch.id, undefined, 403);
+});
+
 test('conflicting bookings occupy one slot and other customers cannot see the appointment', async () => {
   const date = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
   const doc = await Doctor.create({ user: users.doctor._id, pharmacy: branch._id, name: 'Test doctor', specialty: 'Test',

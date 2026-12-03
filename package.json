@@ -6,6 +6,8 @@
   "scripts": {
     "start": "node backend/server.js",
     "dev": "node dev-all.js",
+    "pilot": "npm --prefix pharmcare-app run build && node backend/pilot/start.js",
+    "pilot:stop": "node backend/pilot/start.js --stop",
     "seed": "node seed.js",
     "test": "node --test backend/test/*.test.js",
     "test:e2e": "npm --prefix pharmcare-app run build && node --test backend/e2e/*.test.js"
