@@ -115,6 +115,29 @@ test('customer orders a prescription, pharmacist approves, rider delivers, custo
     await buyer.getByText('Every 18 day(s)').waitFor();
   });
 
+  await t.test('clinical dropdown searches generic names and retains multiple medicines for the safety check', async () => {
+    const second = await Medicine.create({ pharmacy: branch._id, name: 'Second item', genericName: 'Generic Two',
+      batchNumber: 'T-2', stockQuantity: 5, purchasePrice: 7, sellPrice: 10, expiryDate: medicine.expiryDate });
+    await staff.goto(origin + '/clinical');
+    const trigger = staff.getByRole('button', { name: /^Select medicines/ });
+    await trigger.click();
+    await staff.getByRole('checkbox', { name: medicine.name }).check();
+    const search = staff.getByRole('searchbox', { name: 'Find a medicine' });
+    await search.fill('generic two');
+    await staff.getByRole('checkbox', { name: /Second item/ }).check();
+    await staff.keyboard.press('Escape');
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+    const [response] = await Promise.all([
+      staff.waitForResponse(r => r.url().endsWith('/clinical/check-interactions')),
+      staff.getByRole('button', { name: 'Check Safety' }).click()
+    ]);
+    assert.equal(response.status(), 200);
+    assert.deepEqual(response.request().postDataJSON().medicineIds, [medicine.id, second.id]);
+    await staff.getByRole('button', { name: 'Remove Second item' }).click();
+    await staff.getByRole('button', { name: 'Remove ' + medicine.name }).click();
+    assert.equal(await staff.getByRole('button', { name: 'Check Safety' }).isDisabled(), true);
+  });
+
   await t.test('administrators configure plan terms through the existing billing dashboard', async () => {
     const admin = await User.create({ name: 'Admin', role: 'Super Admin', email: 'admin@example.test', password, isApproved: true });
     const page = await login(admin, '/superadmin');

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useRole } from '../context/RoleContext'
 import ClinicalSafetyBanner from '../components/ClinicalSafetyBanner'
+import MedicineDropdown from '../components/MedicineDropdown'
 
 export default function ClinicalInteractions() {
   const { role, userData } = useRole()
@@ -8,7 +9,6 @@ export default function ClinicalInteractions() {
   const [medicines, setMedicines] = useState([])
   const [selectedMedIds, setSelectedMedIds] = useState([])
   const [adHocAllergies, setAdHocAllergies] = useState('')
-  const [medicineSearch, setMedicineSearch] = useState('')
   const [checking, setChecking] = useState(false)
   const [checkError, setCheckError] = useState('')
   const [checkResult, setCheckResult] = useState(null)
@@ -91,25 +91,14 @@ export default function ClinicalInteractions() {
       </div>
 
       {/* Interactive Checker Tool */}
-      <div className="card" style={{ marginBottom: 24 }}>
+      <div className="card clinical-checker" style={{ marginBottom: 24 }}>
         <h3 className="title-md" style={{ marginBottom: 12 }}>Interactive Interaction & Allergy Checker</h3>
         <fieldset disabled={checking} style={{ border: 0, padding: 0, margin: 0 }}>
-        <input className="input" type="search" aria-label="Find a medicine" placeholder="Find by medicine or generic name" value={medicineSearch} onChange={e => setMedicineSearch(e.target.value)} />
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12, maxHeight: 180, overflowY: 'auto' }}>
-          {medicines.filter(m => selectedMedIds.includes(m._id) || [m.name, m.genericName].some(name => name?.toLowerCase().includes(medicineSearch.trim().toLowerCase()))).map(m => {
-            const active = selectedMedIds.includes(m._id)
-            return (
-              <button key={m._id} type="button"
-                className={`badge ${active ? 'badge-info' : 'badge-neutral'}`}
-                style={{ cursor: 'pointer', padding: '6px 12px' }}
-                aria-pressed={active}
-                onClick={() => { setCheckResult(null); setSelectedMedIds(prev => active ? prev.filter(id => id !== m._id) : [...prev, m._id]) }}
-              >
-                {m.name} ({m.genericName || 'Generic'})
-              </button>
-            )
-          })}
-        </div>
+        <MedicineDropdown medicines={medicines} selectedIds={selectedMedIds} onToggle={id => {
+          setCheckResult(null)
+          setCheckError('')
+          setSelectedMedIds(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id])
+        }} />
         <div style={{ display: 'flex', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
           <input className="input" style={{ flex: 1 }} placeholder="Test patient allergies (e.g. Penicillin, Aspirin, Sulfa)" value={adHocAllergies} onChange={e => { setCheckResult(null); setAdHocAllergies(e.target.value) }} />
           <button className="btn btn-primary btn-sm" onClick={handleRunCheck} disabled={selectedMedIds.length === 0}>
