@@ -53,7 +53,7 @@ export default function PharmacyManagement() {
         const error = await res.json()
         alert(`Error: ${error.message}`)
       }
-    } catch (err) {
+    } catch {
       alert('Error connecting to server')
     }
   }
@@ -78,7 +78,7 @@ export default function PharmacyManagement() {
       })
       if (res.ok) fetchBranches()
       else alert('Failed to delete pharmacy')
-    } catch (err) { alert('Connection error') }
+    } catch { alert('Connection error') }
   }
 
   const filtered = branches.filter(b => b.name.toLowerCase().includes(search.toLowerCase()))

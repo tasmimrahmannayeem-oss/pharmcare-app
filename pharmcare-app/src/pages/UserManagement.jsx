@@ -6,6 +6,7 @@ const roleBadge = {
   'Pharmacy Owner': 'badge-info',
   'Pharmacist': 'badge-success',
   'Store Assistant': 'badge-neutral',
+  'Doctor': 'badge-info',
   'Supplier': 'badge-warning',
   'Customer': 'badge-neutral',
 }
@@ -84,7 +85,7 @@ export default function UserManagement() {
         const error = await res.json()
         alert(`Error: ${error.message}`)
       }
-    } catch (err) {
+    } catch {
       alert('Error connecting to server')
     }
   }
@@ -109,7 +110,7 @@ export default function UserManagement() {
       })
       if (res.ok) fetchUsers()
       else alert('Failed to delete user')
-    } catch (err) { alert('Connection error') }
+    } catch { alert('Connection error') }
   }
 
   const handleResetPassword = async () => {
@@ -131,7 +132,7 @@ export default function UserManagement() {
         const error = await res.json();
         alert(`Error: ${error.message}`);
       }
-    } catch (err) {
+    } catch {
       alert('Error connecting to server');
     }
   }
@@ -199,7 +200,7 @@ export default function UserManagement() {
             <input className="input" placeholder="Search by name or email…" value={search} onChange={e => setSearch(e.target.value)} />
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {['All', 'Super Admin', 'Pharmacy Owner', 'Pharmacist', 'Store Assistant', 'Supplier', 'Customer'].map(r => (
+            {['All', 'Super Admin', 'Pharmacy Owner', 'Pharmacist', 'Store Assistant', 'Doctor', 'Supplier', 'Customer'].map(r => (
               <button key={r} className={`badge ${roleFilter === r ? 'badge-info' : 'badge-neutral'}`}
                 style={{ cursor: 'pointer', padding: '7px 12px', fontSize: '0.8rem' }} onClick={() => setRoleFilter(r)}>{r}</button>
             ))}
@@ -308,6 +309,8 @@ export default function UserManagement() {
                     <option value="Pharmacy Owner">Pharmacy Owner</option>
                     <option value="Pharmacist">Pharmacist</option>
                     <option value="Store Assistant">Store Assistant</option>
+                    <option value="Delivery Rider">Delivery Rider</option>
+                    <option value="Doctor">Doctor</option>
                     <option value="Supplier">Supplier</option>
                     <option value="Customer">Customer</option>
                   </select>

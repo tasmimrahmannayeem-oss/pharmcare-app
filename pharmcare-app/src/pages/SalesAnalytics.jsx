@@ -1,24 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useRole } from '../context/RoleContext'
 
-const weeklyData = [
-  { day:'Mon', revenue:3200, prescriptions:48 },
-  { day:'Tue', revenue:4100, prescriptions:62 },
-  { day:'Wed', revenue:3800, prescriptions:57 },
-  { day:'Thu', revenue:4820, prescriptions:71 },
-  { day:'Fri', revenue:5200, prescriptions:78 },
-  { day:'Sat', revenue:4500, prescriptions:65 },
-  { day:'Sun', revenue:2800, prescriptions:38 },
-]
-const maxRevenue = Math.max(...weeklyData.map(d => d.revenue))
-
-const topProducts = [
-  { name:'Paracetamol 500mg', units:1240, revenue:'৳6,188', pct:92 },
-  { name:'Metformin 850mg', units:890, revenue:'৳8,099', pct:74 },
-  { name:'Vitamin C 1000mg', units:650, revenue:'৳8,450', pct:60 },
-  { name:'Ibuprofen 400mg', units:720, revenue:'৳4,536', pct:54 },
-]
-
 export default function SalesAnalytics() {
   const { userData } = useRole()
   const [period, setPeriod] = useState('Week')
@@ -31,6 +13,7 @@ export default function SalesAnalytics() {
     prescriptionsFilled: 0,
     avgTransaction: 0,
     newCustomers: 0,
+    hourly: Array(24).fill(0),
     weeklyData: [
       { day:'Mon', revenue:0, prescriptions:0 },
       { day:'Tue', revenue:0, prescriptions:0 },
@@ -178,7 +161,10 @@ export default function SalesAnalytics() {
           { label: 'Cash/Card', pct: Math.round((cashCardVal / totalPayment) * 100), color: 'var(--outline)', amount: `৳${cashCardVal.toLocaleString('en-IN')}` }
         ]
 
+        const hourly = Array(24).fill(0)
+        for (const order of periodFilteredOrders) hourly[new Date(order.createdAt).getHours()]++
         setStats({
+          hourly,
           totalRevenue,
           prescriptionsFilled: rxCount,
           avgTransaction,
@@ -333,15 +319,15 @@ export default function SalesAnalytics() {
         <div className="card">
           <h3 className="section-title" style={{ marginBottom:14 }}>Hourly Dispensing Traffic</h3>
           <div style={{ display:'flex', alignItems:'flex-end', gap:6, height:100 }}>
-            {[3,6,12,18,25,32,28,35,42,38,30,22,18,12,8,5].map((v,i) => (
-              <div key={i} style={{ flex:1, borderRadius:'3px 3px 0 0', background: v>32 ? 'var(--secondary)' : 'var(--primary-fixed)', height:`${(v/42)*100}%`, minHeight:4, transition:'height 0.3s' }} />
+            {stats.hourly.map((v,i) => (
+              <div key={i} title={i + ':00 ? ' + v + ' transactions'} style={{ flex:1, borderRadius:'3px 3px 0 0', background: v > 0 && v === Math.max(...stats.hourly) ? 'var(--secondary)' : 'var(--primary-fixed)', height:`${(v/Math.max(1, ...stats.hourly))*100}%`, minHeight:0, transition:'height 0.3s' }} />
             ))}
           </div>
           <div style={{ display:'flex', justifyContent:'space-between', marginTop:6 }}>
+            <span style={{ fontSize:'0.7rem', color:'var(--on-surface-variant)' }}>Midnight</span>
             <span style={{ fontSize:'0.7rem', color:'var(--on-surface-variant)' }}>8 AM</span>
-            <span style={{ fontSize:'0.7rem', color:'var(--on-surface-variant)' }}>12 PM</span>
             <span style={{ fontSize:'0.7rem', color:'var(--on-surface-variant)' }}>4 PM</span>
-            <span style={{ fontSize:'0.7rem', color:'var(--on-surface-variant)' }}>8 PM</span>
+            <span style={{ fontSize:'0.7rem', color:'var(--on-surface-variant)' }}>11 PM</span>
           </div>
         </div>
       </div>

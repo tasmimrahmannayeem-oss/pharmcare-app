@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useCallback, useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 const statusMap = {
@@ -27,13 +27,7 @@ export default function PrescriptionQueue() {
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('All')
 
-  useEffect(() => {
-    if (userData?.token) {
-      fetchOrders()
-    }
-  }, [userData?.assignedPharmacy, userData?.token])
-
-  const fetchOrders = async () => {
+  const fetchOrders = useCallback(async () => {
     try {
       setLoading(true)
       const token = userData?.token || localStorage.getItem('token')
@@ -76,7 +70,13 @@ export default function PrescriptionQueue() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [userData?.assignedPharmacy, userData?.token])
+
+  useEffect(() => {
+    if (userData?.token) {
+      fetchOrders()
+    }
+  }, [fetchOrders, userData.assignedPharmacy, userData?.token])
 
   const branchLabel = userData?.assignedPharmacy?.name ? `${userData.assignedPharmacy.name} (${userData.assignedPharmacy.location || 'Assigned Branch'})` : 'Assigned Branch'
 

@@ -7,7 +7,7 @@ const mongoose = require('mongoose');
 // @desc    Pharmacy Owner Analytics
 exports.getPharmacyOwnerAnalytics = async (req, res) => {
   try {
-    const pharmacyId = req.user.assignedPharmacy;
+    const pharmacyId = req.user.assignedPharmacy?._id || req.user.assignedPharmacy;
     if (!pharmacyId) return res.status(400).json({ message: 'User not assigned to a pharmacy' });
 
     // 1. Total Sales & Profit Aggregation

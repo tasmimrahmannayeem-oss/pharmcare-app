@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useCart } from '../context/CartContext'
 import { useRole } from '../context/RoleContext'
 import { useNavigate } from 'react-router-dom'
+import ClinicalSafetyBanner from '../components/ClinicalSafetyBanner'
 
 export default function Checkout() {
   const { cartItems, updateQuantity, removeFromCart, cartTotal, clearCart, prescriptionFile, setPrescriptionFile, selectedPharmacy } = useCart()
@@ -12,11 +13,26 @@ export default function Checkout() {
   const [loading, setLoading] = useState(false)
   const [pharmacies, setPharmacies] = useState([])
   const [selectedPharmacyId, setSelectedPharmacyId] = useState(selectedPharmacy?._id || '')
+  const [rewards, setRewards] = useState(null)
+  const [useCoupon, setUseCoupon] = useState(false)
+  const [contactPhone, setContactPhone] = useState(userData?.phone || '')
+  const [deliveryNotes, setDeliveryNotes] = useState('')
+  const [onlineAvailable, setOnlineAvailable] = useState(false)
   const [shippingAddress, setShippingAddress] = useState('')
+  const [deliveryMethod, setDeliveryMethod] = useState('Delivery')
   const [paymentMethod, setPaymentMethod] = useState('Cash on Delivery')
   const [previewUrl, setPreviewUrl] = useState(null)
+  const [clinicalResult, setClinicalResult] = useState(null)
+  const [checkingSafety, setCheckingSafety] = useState(false)
+  const [deliveryInfo, setDeliveryInfo] = useState({ deliveryFee: 60, discountApplied: 0, tier: 'Free', isPremium: false, reason: 'Standard delivery' })
 
   const token = localStorage.getItem('token')
+
+  useEffect(() => {
+    const headers = { Authorization: 'Bearer ' + token }
+    fetch('/api/orders/rewards', { headers }).then(r => r.ok && r.json()).then(setRewards).catch(() => setRewards(null))
+    fetch('/api/payments/config', { headers }).then(r => r.ok && r.json()).then(d => setOnlineAvailable(Boolean(d?.available))).catch(() => setOnlineAvailable(false))
+  }, [token])
 
   // Generate preview URL when prescription file changes
   useEffect(() => {
@@ -36,10 +52,10 @@ export default function Checkout() {
       .then(data => {
         const branches = Array.isArray(data) ? data : []
         setPharmacies(branches)
-        if (!selectedPharmacyId && branches.length > 0) setSelectedPharmacyId(branches[0]._id)
+        if (branches.length > 0) setSelectedPharmacyId(current => current || branches[0]._id)
       })
       .catch(() => setPharmacies([]))
-  }, [])
+  }, [token])
 
   // Pre-fill address from user profile
   useEffect(() => {
@@ -52,13 +68,39 @@ export default function Checkout() {
         else if (data.phone) setShippingAddress('')
       })
       .catch(() => {})
-  }, [userData?._id])
+  }, [token, userData?._id])
+
+  // Check clinical interactions & delivery subscription benefits
+  useEffect(() => {
+    if (!token || cartItems.length === 0) return
+    setCheckingSafety(true)
+    fetch('/api/clinical/check-interactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+      body: JSON.stringify({ medicineIds: cartItems.map(i => i._id) })
+    })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => d && setClinicalResult(d))
+      .catch(() => {})
+      .finally(() => setCheckingSafety(false))
+  }, [cartItems, token])
+
+  useEffect(() => {
+    if (!token) return
+    fetch(`/api/subscriptions/customer/delivery-preview?subtotal=${cartTotal}&deliveryMethod=${deliveryMethod}`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => d && setDeliveryInfo(d))
+      .catch(() => {})
+  }, [cartTotal, deliveryMethod, token])
 
   const hasRxItem = cartItems.some(i => i.requiresPrescription)
   const subtotal = cartTotal
-  const delivery = 3.99
-  const tax = subtotal * 0.08
-  const total = subtotal + delivery + tax
+  const delivery = deliveryInfo.deliveryFee ?? (deliveryMethod === 'Pickup' ? 0 : 60)
+  const couponSavings = useCoupon && rewards?.coupon ? Number((subtotal * rewards.percent / 100).toFixed(2)) : 0
+  const tax = (subtotal - couponSavings) * 0.08
+  const total = subtotal - couponSavings + delivery + tax
 
   const fileToBase64 = (file) => new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -68,6 +110,11 @@ export default function Checkout() {
   })
 
   const handlePlaceOrder = async () => {
+    if (deliveryMethod === 'Delivery' && (!shippingAddress.trim() || !contactPhone.trim())) {
+      alert('Enter your delivery address and contact phone.')
+      setStep(2)
+      return
+    }
     if (!selectedPharmacyId) {
       alert('Please select a pharmacy branch for order fulfillment.')
       setStep(2)
@@ -84,8 +131,16 @@ export default function Checkout() {
       setLoading(true)
       const formData = new FormData()
       formData.append('pharmacy', selectedPharmacyId)
-      formData.append('totalAmount', total)
+      if (useCoupon && rewards?.coupon) formData.append('coupon', rewards.coupon)
+      formData.append('deliveryAddress', shippingAddress)
+      formData.append('contactPhone', contactPhone)
+      formData.append('deliveryNotes', deliveryNotes)
       formData.append('paymentMethod', paymentMethod)
+      formData.append('deliveryMethod', deliveryMethod)
+      const attributedCampaign = sessionStorage.getItem('attributedCampaignId')
+      if (attributedCampaign && !hasRxItem) {
+        formData.append('attributedCampaign', attributedCampaign)
+      }
       formData.append('medicines', JSON.stringify(cartItems.map(i => ({
         medicine: i._id,
         quantity: i.quantity,
@@ -111,13 +166,14 @@ export default function Checkout() {
       })
       
       if (res.ok) {
+        sessionStorage.removeItem('attributedCampaignId')
         setOrdered(true)
         clearCart()
       } else {
         const err = await res.json()
         alert(`Order failed: ${err.message}`)
       }
-    } catch (err) {
+    } catch {
       alert('Error connecting to server')
     } finally {
       setLoading(false)
@@ -207,6 +263,9 @@ export default function Checkout() {
                   </div>
                 ))}
               </div>
+
+              {/* Clinical Interaction & Allergy Check */}
+              <ClinicalSafetyBanner clinicalResult={clinicalResult} loading={checkingSafety} compact={false} />
 
               {/* Dedicated Prescription Upload Card */}
               <div className="card" style={{ border: hasRxItem && !prescriptionFile ? '2px dashed var(--error)' : '1px solid var(--outline-variant)' }}>
@@ -311,12 +370,26 @@ export default function Checkout() {
                     ))}
                   </select>
                 </div>
+                <div className="input-group" style={{ gridColumn:'span 2' }}>
+                  <label className="input-label">Fulfillment Method</label>
+                  <div style={{ display: 'flex', gap: 10 }}>
+                    {['Delivery', 'Pickup'].map(dm => (
+                      <button key={dm} type="button"
+                        className={`btn btn-sm ${deliveryMethod === dm ? 'btn-primary' : 'btn-ghost'}`}
+                        style={{ border: deliveryMethod === dm ? 'none' : '1.5px solid var(--outline-variant)' }}
+                        onClick={() => setDeliveryMethod(dm)}
+                      >{dm}</button>
+                    ))}
+                  </div>
+                </div>
                 <div className="input-group" style={{ gridColumn:'span 2' }}><label className="input-label">Delivery Address</label><input className="input" value={shippingAddress} placeholder="Enter your delivery address" onChange={e => setShippingAddress(e.target.value)} /></div>
 
                 <div className="input-group" style={{ gridColumn: 'span 2' }}>
                   <label className="input-label">Payment Method</label>
+                  {rewards && <p>{rewards.points} loyalty points · Earn one point per ৳100 of delivered purchases.</p>}
+                  {rewards?.coupon && <label><input type="checkbox" checked={useCoupon} onChange={e => setUseCoupon(e.target.checked)} /> Apply {rewards.coupon} for {rewards.percent}% off medicines</label>}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(90px, 1fr))', gap: 10 }}>
-                    {['Cash on Delivery', 'bKash', 'Card'].map(m => (
+                    {(onlineAvailable ? ['Cash on Delivery', 'Online payment'] : ['Cash on Delivery']).map(m => (
                       <button key={m}
                         type="button"
                         className={`btn btn-sm ${paymentMethod === m ? 'btn-primary' : 'btn-ghost'}`}
@@ -327,8 +400,8 @@ export default function Checkout() {
                   </div>
                 </div>
 
-                <div className="input-group"><label className="input-label">Contact Phone</label><input className="input" defaultValue="+880 1711-000000" /></div>
-                <div className="input-group"><label className="input-label">Delivery Notes</label><input className="input" placeholder="Optional notes for delivery" /></div>
+                <div className="input-group"><label className="input-label">Contact Phone</label><input className="input" type="tel" value={contactPhone} onChange={e => setContactPhone(e.target.value)} /></div>
+                <div className="input-group"><label className="input-label">Delivery Notes</label><input className="input" value={deliveryNotes} onChange={e => setDeliveryNotes(e.target.value)} placeholder="Optional notes for delivery" /></div>
               </div>
             </div>
           )}
@@ -373,7 +446,15 @@ export default function Checkout() {
           <h3 className="title-md">Order Summary</h3>
           <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
             <div style={{ display:'flex', justifyContent:'space-between' }}><span className="text-muted">Subtotal</span><span>৳{(subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></div>
-            <div style={{ display:'flex', justifyContent:'space-between' }}><span className="text-muted">Delivery</span><span>৳{(delivery || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></div>
+            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
+              <span className="text-muted">Delivery {deliveryInfo.isPremium && <span className="badge badge-success" style={{ marginLeft: 4, fontSize: '0.65rem', padding: '2px 6px' }}>Premium</span>}</span>
+              <span>{delivery === 0 ? 'Free' : `৳${(delivery || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`}</span>
+            </div>
+            {deliveryInfo.discountApplied > 0 && (
+              <div style={{ fontSize: '0.75rem', color: 'var(--secondary)', fontWeight: 600 }}>
+                ✓ {deliveryInfo.reason} (Saved ৳{deliveryInfo.discountApplied.toFixed(2)})
+              </div>
+            )}
             <div style={{ display:'flex', justifyContent:'space-between' }}><span className="text-muted">Tax (VAT 8%)</span><span>৳{(tax || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></div>
             <div style={{ borderTop:'1px solid var(--outline-variant)', paddingTop:12, display:'flex', justifyContent:'space-between', fontSize:'1.25rem', fontWeight:800, color:'var(--primary-container)' }}>
               <span>Total</span><span>৳{(total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>

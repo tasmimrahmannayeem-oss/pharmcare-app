@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useCallback, useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useRole } from '../context/RoleContext'
 import { createPortal } from 'react-dom'
@@ -15,18 +15,8 @@ export default function ProductCatalogue() {
   const [manufacturer, setManufacturer] = useState('All')
   const [showRxModal, setShowRxModal] = useState(false)
   const [showBranchModal, setShowBranchModal] = useState(false)
-  const [pendingItem, setPendingItem] = useState(null)
 
-  useEffect(() => {
-    if (selectedPharmacy) {
-      fetchProducts()
-    } else {
-      setProducts([])
-      setLoading(false)
-    }
-  }, [selectedPharmacy])
-
-  const fetchProducts = async () => {
+  const fetchProducts = useCallback(async () => {
     try {
       setLoading(true)
       const res = await fetch(`/api/medicines?pharmacy=${selectedPharmacy?._id || ''}`, {
@@ -39,25 +29,24 @@ export default function ProductCatalogue() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [selectedPharmacy?._id, userData?.token])
+
+  useEffect(() => {
+    if (selectedPharmacy) {
+      fetchProducts()
+    } else {
+      setProducts([])
+      setLoading(false)
+    }
+  }, [fetchProducts, selectedPharmacy])
 
   const handleAddToCart = (p) => {
     addToCart(p)
     alert(`${p.name} added to cart!`)
   }
 
-  const completePendingAdd = () => {
-    if (pendingItem) {
-      addToCart(pendingItem)
-      alert(`${pendingItem.name} added to cart!`)
-      setPendingItem(null)
-    }
-    setShowRxModal(false)
-  }
-
   const closeRxModal = () => {
     setShowRxModal(false)
-    setPendingItem(null)
   }
 
   const handleFileChange = (e) => {
@@ -163,10 +152,17 @@ export default function ProductCatalogue() {
                   </div>
                   <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
                     <span style={{ fontFamily:'var(--font-headline)', fontSize:'1.25rem', fontWeight:800, color:'var(--primary-container)' }}>৳{(p.sellPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                    <button className="btn btn-secondary btn-sm" disabled={p.stockQuantity === 0} onClick={() => handleAddToCart(p)}>
-                      <span className="material-icons" style={{fontSize:15}}>add_shopping_cart</span>
-                      {p.stockQuantity === 0 ? 'Out of Stock' : (p.requiresPrescription ? 'Add Rx' : 'Add to Cart')}
-                    </button>
+                    {p.stockQuantity === 0 ? (
+                      <button className="btn btn-primary btn-sm" onClick={() => navigate(`/preorders?medicineId=${p._id}`)}>
+                        <span className="material-icons" style={{fontSize:15}}>bookmark_added</span>
+                        Preorder
+                      </button>
+                    ) : (
+                      <button className="btn btn-secondary btn-sm" onClick={() => handleAddToCart(p)}>
+                        <span className="material-icons" style={{fontSize:15}}>add_shopping_cart</span>
+                        {p.requiresPrescription ? 'Add Rx' : 'Add to Cart'}
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

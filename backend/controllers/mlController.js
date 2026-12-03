@@ -12,11 +12,12 @@ exports.getSalesForecast = async (req, res) => {
   try {
     let pharmacyId = req.query.pharmacyId;
     if (req.user && req.user.assignedPharmacy) {
-      pharmacyId = req.user.assignedPharmacy;
+      pharmacyId = req.user.assignedPharmacy._id || req.user.assignedPharmacy;
     }
-    const days = parseInt(req.query.days) || 7;
+    const days = Math.min(30, Math.max(1, parseInt(req.query.days) || 7));
+    const medicineId = req.query.medicineId || null;
 
-    const query = {};
+    const query = Order.completedSales();
     if (pharmacyId) {
       query.pharmacy = pharmacyId;
     }
@@ -27,7 +28,7 @@ exports.getSalesForecast = async (req, res) => {
 
     const orders = await Order.find(query).populate('medicines.medicine').sort({ createdAt: 1 });
 
-    const forecastData = generateSalesForecast(orders, days);
+    const forecastData = generateSalesForecast(orders, days, medicineId);
     const seasonalTrends = detectSeasonalTrends(orders);
     const topPredictedProducts = getTopPredictedProducts(orders);
 
@@ -35,6 +36,7 @@ exports.getSalesForecast = async (req, res) => {
       success: true,
       data: {
         ...forecastData,
+        medicineId,
         seasonalTrends,
         topPredictedProducts
       }
@@ -54,7 +56,7 @@ exports.getRestockPredictions = async (req, res) => {
     }
 
     const medicineQuery = {};
-    const orderQuery = {};
+    const orderQuery = Order.completedSales();
     if (pharmacyId) {
       medicineQuery.pharmacy = pharmacyId;
       orderQuery.pharmacy = pharmacyId;
@@ -94,7 +96,7 @@ exports.getSmartInsights = async (req, res) => {
     }
 
     const medicineQuery = {};
-    const orderQuery = {};
+    const orderQuery = Order.completedSales();
     if (pharmacyId) {
       medicineQuery.pharmacy = pharmacyId;
       orderQuery.pharmacy = pharmacyId;
@@ -114,11 +116,18 @@ exports.getSmartInsights = async (req, res) => {
 
     const itemsNeedingRestock = predictions.filter(p => p.urgency !== 'healthy').length;
     const criticalAlertsCount = predictions.filter(p => p.urgency === 'critical').length;
+    const overstockCount = predictions.filter(p => p.overstockRisk).length;
+    const expiryRiskCount = predictions.filter(p => p.expiryAlert).length;
+
+    // Optional medicine-specific forecast if medicineId provided
+    const medicineId = req.query.medicineId || null;
+    const medicineForecast = medicineId ? generateSalesForecast(orders, 7, medicineId) : null;
 
     res.json({
       success: true,
       data: {
         forecast: forecastData,
+        medicineForecast,
         restock: predictions,
         seasonalTrends,
         topPredictedProducts,
@@ -126,7 +135,9 @@ exports.getSmartInsights = async (req, res) => {
           totalPredictedRevenueWeekly: forecastData.predictedRevenue.weekly,
           totalPredictedRevenueMonthly: forecastData.predictedRevenue.monthly,
           itemsNeedingRestock,
-          criticalAlertsCount
+          criticalAlertsCount,
+          overstockCount,
+          expiryRiskCount
         }
       }
     });

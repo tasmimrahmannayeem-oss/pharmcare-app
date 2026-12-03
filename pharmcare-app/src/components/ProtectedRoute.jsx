@@ -19,6 +19,7 @@ export default function ProtectedRoute({ allowedRoles }) {
                          currentRole === 'owner' ? '/admin' :
                          currentRole === 'pharmacist' ? '/prescriptions' :
                          currentRole === 'assistant' ? '/pos' :
+                         currentRole === 'doctor' ? '/doctor/dashboard' :
                          currentRole === 'supplier' ? '/supplier/dashboard' : '/home'
     
     // Prevent self-looping if already on default route

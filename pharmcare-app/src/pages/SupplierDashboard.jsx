@@ -36,7 +36,7 @@ export default function SupplierDashboard() {
     <div className="fade-up">
       <div className="page-header">
         <h1 className="page-title">Supplier Dashboard</h1>
-        <p className="page-subtitle">MediSupply Ltd. · Supplier Portal</p>
+        <p className="page-subtitle">{userData?.name} ? Supplier Portal</p>
       </div>
 
       <div className="grid-4" style={{ marginBottom: 28 }}>
@@ -44,7 +44,7 @@ export default function SupplierDashboard() {
           { label: 'Revenue (MTD)', val: `৳${data.revenueMTD.toLocaleString()}`, delta: 'Latest tracking', icon: 'trending_up', bg: 'linear-gradient(135deg,var(--primary),var(--primary-container))', white: true },
           { label: 'Active Orders', val: data.activeOrdersCount, delta: 'Awaiting fulfillment', icon: 'receipt_long', bg: 'var(--tertiary-fixed)', ic: 'var(--tertiary-container)' },
           { label: 'Client Pharmacies', val: data.clientCount, delta: 'Active network', icon: 'business', bg: 'var(--secondary-fixed)', ic: 'var(--secondary)' },
-          { label: 'Avg. Delivery Time', val: '1.2d', delta: 'System avg', icon: 'local_shipping', bg: 'var(--primary-fixed)', ic: 'var(--primary-container)' },
+          { label: 'Avg. Delivery Time', val: data.averageDeliveryDays == null ? '?' : data.averageDeliveryDays.toFixed(1) + 'd', delta: 'Delivered purchase orders', icon: 'local_shipping', bg: 'var(--primary-fixed)', ic: 'var(--primary-container)' },
         ].map(s => (
           <div className="stat-card" key={s.label} style={{ background: s.white ? s.bg : 'var(--surface-lowest)' }}>
             <div style={{ width: 40, height: 40, borderRadius: 10, background: s.white ? 'rgba(255,255,255,0.2)' : s.bg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -75,11 +75,8 @@ export default function SupplierDashboard() {
                 <div style={{ fontSize: '0.775rem', color: 'var(--error)' }}>{a.client} · Stock: {a.stock} (Min: {a.threshold})</div>
               </div>
               <button className="btn btn-sm" style={{ background: 'var(--error)', color: 'white' }}
-                onClick={() => { 
-                  alert(`Fulfillment process initiated for ${a.name} → ${a.client}`); 
-                  setData(prev => ({ ...prev, stockAlerts: prev.stockAlerts.filter(x => x.name !== a.name) })) 
-                }}>
-                Fulfill Now
+                onClick={() => navigate('/supplier/orders')}>
+                View orders
               </button>
             </div>
           ))}
@@ -117,9 +114,9 @@ export default function SupplierDashboard() {
         <div className="card">
           <h3 className="section-title" style={{ marginBottom: 16 }}>Monthly Revenue</h3>
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, height: 140 }}>
-            {[32, 41, 28, 48, 38, 52, 45, 56, 48, 60, 52, 48].map((v, i) => (
+            {(data.monthlyRevenue || []).map((v, i) => (
               <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, height: '100%', justifyContent: 'flex-end' }}>
-                <div style={{ width: '100%', height: `${(v / 60) * 120}px`, background: i === 11 ? 'linear-gradient(180deg, var(--primary-container), var(--primary))' : 'var(--primary-fixed)', borderRadius: '4px 4px 0 0', minHeight: 6 }} />
+                <div style={{ width: '100%', height: `${(v / Math.max(1, ...data.monthlyRevenue)) * 120}px`, background: i === 11 ? 'linear-gradient(180deg, var(--primary-container), var(--primary))' : 'var(--primary-fixed)', borderRadius: '4px 4px 0 0', minHeight: 0 }} />
                 <span style={{ fontSize: '0.6rem', color: 'var(--on-surface-variant)' }}>
                   {['J','F','M','A','M','J','J','A','S','O','N','D'][i]}
                 </span>

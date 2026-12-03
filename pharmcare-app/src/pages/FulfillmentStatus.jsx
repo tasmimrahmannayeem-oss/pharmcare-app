@@ -13,14 +13,14 @@ const statusBadge = {
 
 // Status progression matched to DB Enum
 const nextStatus = {
-  'Pending':         'Confirmed',
+
   'Confirmed':       'Being Processed',
   'Being Processed': 'Dispatched',
   'Dispatched':      'Delivered',
 }
 
 export default function FulfillmentStatus() {
-  const { userData } = useRole()
+  const { role, userData } = useRole()
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -41,11 +41,11 @@ export default function FulfillmentStatus() {
       const data = await res.json()
       if (res.ok && Array.isArray(data)) {
         // Exclude already completed/cancelled orders
-        setOrders(data.filter(o => !['Delivered', 'Cancelled'].includes(o.status)))
+        setOrders(data.filter(o => !['Delivered', 'Cancelled', 'Rejected'].includes(o.status) || o.returnRequest?.status === 'Requested'))
       } else {
         setError(data.message || 'Failed to load orders')
       }
-    } catch (err) {
+    } catch {
       setError('Connection error. Check your network.')
     } finally {
       setLoading(false)
@@ -88,6 +88,18 @@ export default function FulfillmentStatus() {
     }
   }
 
+  const reviewReturn = async (order, status) => {
+    const restock = status === 'Approved' && window.confirm('Are all returned units inspected and eligible for resale? Choose Cancel to approve the return without adding stock.')
+    try {
+      const res = await fetch('/api/orders/' + order._id + '/return', {
+        method: 'PATCH', headers: { Authorization: 'Bearer ' + localStorage.getItem('token'), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status, restock })
+      })
+      if (!res.ok) throw new Error((await res.json()).message)
+      await fetchOrders()
+    } catch (err) { setError(err.message) }
+  }
+
   // Filter logic
   const filtered = orders.filter(o => {
     if (filter === 'All') return true
@@ -95,11 +107,6 @@ export default function FulfillmentStatus() {
     if (filter === 'Delivery') return o.deliveryMethod === 'Delivery'
     return o.status === filter
   })
-
-  const completedToday = (() => {
-    const today = new Date(); today.setHours(0,0,0,0)
-    return orders.filter(o => o.status === 'Delivered' && new Date(o.updatedAt) >= today).length
-  })()
 
   const formatItems = (order) => {
     if (!order.medicines?.length) return 'No items'
@@ -214,7 +221,13 @@ export default function FulfillmentStatus() {
                     <span className={`badge ${statusBadge[o.status] || 'badge-neutral'}`}>{o.status}</span>
                   </td>
                   <td>
-                    {nextStatus[o.status] && (
+                    {o.returnRequest?.status === 'Requested' && role !== 'assistant' && <div>
+                      <p>Return requested · {o.returnRequest.reason}</p>
+                      <button className="btn btn-secondary btn-sm" onClick={() => reviewReturn(o, 'Approved')}>Approve return</button>
+                      <button className="btn btn-ghost btn-sm" onClick={() => reviewReturn(o, 'Rejected')}>Reject return</button>
+                    </div>}
+                    {o.deliveryMethod === 'Delivery' && o.status === 'Being Processed' && <a href="/deliveries">Assign rider</a>}
+                    {nextStatus[o.status] && !(o.deliveryMethod === 'Delivery' && ['Being Processed', 'Dispatched'].includes(o.status)) && (
                       <button
                         className={`btn btn-sm ${nextStatus[o.status] === 'Delivered' ? 'btn-primary' : 'btn-secondary'}`}
                         disabled={updating === o._id}

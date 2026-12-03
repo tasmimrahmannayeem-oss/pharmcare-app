@@ -1,41 +1,51 @@
-import { useState, useEffect } from 'react'
+import { useCallback, useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import { useRole } from '../context/RoleContext'
 import { useCart } from '../context/CartContext'
-import PharmacySelectModal from '../components/PharmacySelectModal'
 
 export default function MedicineSearch() {
   const navigate = useNavigate()
   const { userData } = useRole()
   const { addToCart, setPrescriptionFile, prescriptionFile, selectedPharmacy } = useCart()
   const [medicines, setMedicines] = useState([])
+  const [sponsoredAds, setSponsoredAds] = useState([])
   const [loading, setLoading] = useState(false)
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState('All')
   const [manufacturer, setManufacturer] = useState('All')
   const [sort, setSort] = useState('name-asc')
   const [showRxModal, setShowRxModal] = useState(false)
-  const [showBranchModal, setShowBranchModal] = useState(false)
-  const [pendingItem, setPendingItem] = useState(null)
+  const [substitutesModal, setSubstitutesModal] = useState(null)
 
-  useEffect(() => {
-    const activePharm = selectedPharmacy || (typeof userData?.assignedPharmacy === 'object' ? userData.assignedPharmacy : null)
-    const activePharmId = activePharm?._id || (typeof userData?.assignedPharmacy === 'string' ? userData.assignedPharmacy : '')
-    
-    fetchMedicines(activePharmId)
-  }, [selectedPharmacy, userData?.assignedPharmacy])
+  const fetchSponsoredAds = useCallback(async () => {
+    try {
+      const token = userData?.token || localStorage.getItem('token')
+      if (!token) return
+      const res = await fetch('/api/ads/active', { headers: { 'Authorization': `Bearer ${token}` } })
+      if (res.ok) {
+        const ads = await res.json()
+        const listings = Array.isArray(ads) ? ads.filter(a => a.type === 'sponsored_listing' && a.medicine && !a.medicine.requiresPrescription) : []
+        setSponsoredAds(listings)
+        listings.slice(0, 3).forEach(ad => {
+          fetch(`/api/ads/${ad._id}/track`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+            body: JSON.stringify({ eventType: 'impression' })
+          }).catch(() => {})
+        })
+      }
+    } catch (error) { console.error(error) }
+  }, [userData?.token])
 
-  const fetchMedicines = async (pharmId) => {
+  const fetchMedicines = useCallback(async (pharmId) => {
     try {
       setLoading(true)
       const token = userData?.token || localStorage.getItem('token')
       const headers = token ? { 'Authorization': `Bearer ${token}` } : {}
-      
+
       let res = await fetch(pharmId ? `/api/medicines?pharmacy=${pharmId}` : '/api/medicines', { headers })
       let data = await res.json()
-      
-      // Fallback: If branch-specific query returns 0 items or fails, fetch all catalog medicines so table is never empty
+
       if (!res.ok || !Array.isArray(data) || data.length === 0) {
         const fallbackRes = await fetch('/api/medicines', { headers })
         const fallbackData = await fallbackRes.json()
@@ -49,9 +59,38 @@ export default function MedicineSearch() {
     } finally {
       setLoading(false)
     }
+  }, [userData?.token])
+
+  useEffect(() => {
+    const activePharm = selectedPharmacy || (typeof userData?.assignedPharmacy === 'object' ? userData.assignedPharmacy : null)
+    const activePharmId = activePharm?._id || (typeof userData?.assignedPharmacy === 'string' ? userData.assignedPharmacy : '')
+
+    fetchMedicines(activePharmId)
+    fetchSponsoredAds()
+  }, [fetchMedicines, fetchSponsoredAds, selectedPharmacy, userData.assignedPharmacy])
+
+  const handleViewSubstitutes = async (med) => {
+    try {
+      const token = userData?.token || localStorage.getItem('token')
+      const res = await fetch(`/api/medicines/${med._id}/substitutes`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      })
+      if (res.ok) {
+        setSubstitutesModal(await res.json())
+      }
+    } catch (error) { console.error(error) }
   }
 
-  const handleAddToCart = (item, isBuyNow = false) => {
+  const handleAddToCart = (item, isBuyNow = false, campaignId = null) => {
+    if (campaignId) {
+      sessionStorage.setItem('attributedCampaignId', campaignId)
+      const token = userData?.token || localStorage.getItem('token')
+      fetch(`/api/ads/${campaignId}/track`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ eventType: 'click' })
+      }).catch(() => {})
+    }
     addToCart(item)
     if (isBuyNow) {
       navigate('/checkout')
@@ -68,37 +107,24 @@ export default function MedicineSearch() {
     }
   }
 
-  const completePendingAdd = () => {
-    if (pendingItem) {
-      addToCart(pendingItem)
-      if (pendingItem.isBuyNow) {
-        navigate('/checkout')
-      } else {
-        alert(`${pendingItem.name} added to cart!`)
-      }
-      setPendingItem(null)
-    }
-    setShowRxModal(false)
-  }
-
-  const closeRxModal = () => {
-    setShowRxModal(false)
-    setPendingItem(null)
-  }
-
-  // Unique manufacturers from the loaded results
   const manufacturers = ['All', ...Array.from(new Set(medicines.map(m => m.manufacturer).filter(Boolean))).sort()]
 
   const filtered = medicines.filter(m =>
-    (filter === 'All' || (m.genericName && m.genericName.toLowerCase().includes(filter.toLowerCase()))) &&
     (manufacturer === 'All' || m.manufacturer === manufacturer) &&
     (m.name.toLowerCase().includes(query.toLowerCase()) || (m.genericName && m.genericName.toLowerCase().includes(query.toLowerCase())))
-  ).sort((a,b) => {
+  ).sort((a, b) => {
     if (sort === 'name-asc') return a.name.localeCompare(b.name)
     if (sort === 'price-asc') return a.sellPrice - b.sellPrice
     if (sort === 'price-desc') return b.sellPrice - a.sellPrice
     return 0
   })
+
+  const matchingAds = sponsoredAds.filter(ad =>
+    !query.trim() ||
+    ad.medicine?.name?.toLowerCase().includes(query.toLowerCase()) ||
+    ad.medicine?.genericName?.toLowerCase().includes(query.toLowerCase()) ||
+    ad.title?.toLowerCase().includes(query.toLowerCase())
+  )
 
   const stockStatus = (qty) => {
     if (qty === 0) return { label: 'Out of Stock', class: 'badge-error' }
@@ -108,38 +134,64 @@ export default function MedicineSearch() {
 
   return (
     <div className="fade-up">
-      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:24 }}>
-        <div className="page-header" style={{ marginBottom:0 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 }}>
+        <div className="page-header" style={{ marginBottom: 0 }}>
           <h1 className="page-title">Medicine Search</h1>
-          <p className="page-subtitle">Search verified medicines or upload a new prescription</p>
+          <p className="page-subtitle">Search verified medicines, view generic equivalents, or preorder out-of-stock items</p>
         </div>
         <button className="btn btn-primary" onClick={() => setShowRxModal(true)}>
-          <span className="material-icons" style={{fontSize:18}}>history_edu</span> New Rx
+          <span className="material-icons" style={{ fontSize: 18 }}>history_edu</span> New Rx
         </button>
       </div>
 
+      {/* Sponsored Search Listings (Non-Rx only, clearly labeled Sponsored) */}
+      {matchingAds.length > 0 && (
+        <div className="card" style={{ marginBottom: 20, borderLeft: '4px solid #f59e0b', background: '#fffdf7' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span className="badge badge-warning">Sponsored</span>
+              <span style={{ fontWeight: 700, fontSize: '0.9rem' }}>Promoted OTC Products</span>
+            </div>
+            <span style={{ fontSize: '0.72rem', color: 'var(--on-surface-variant)' }}>Rx-only medicines & clinical safety are excluded from ads</span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
+            {matchingAds.slice(0, 3).map(ad => (
+              <div key={ad._id} style={{ background: 'white', borderRadius: 10, padding: 12, border: '1px solid #fde68a', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.875rem' }}>{ad.medicine.name}</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--on-surface-variant)' }}>{ad.pharmacy?.name} · ৳{ad.medicine.sellPrice}</div>
+                </div>
+                <button className="btn btn-secondary btn-sm" onClick={() => handleAddToCart(ad.medicine, false, ad._id)}>
+                  Add
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Company filter row */}
-      <div style={{ marginBottom:16 }}>
-        <div style={{ fontSize:'0.8125rem', fontWeight:600, color:'var(--on-surface-variant)', marginBottom:8, display:'flex', alignItems:'center', gap:6 }}>
-          <span className="material-icons" style={{fontSize:16}}>factory</span>
+      <div style={{ marginBottom: 16 }}>
+        <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--on-surface-variant)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span className="material-icons" style={{ fontSize: 16 }}>factory</span>
           Filter by Company
         </div>
-        <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {manufacturers.map(m => (
             <button key={m}
               onClick={() => setManufacturer(m)}
               className={`badge ${manufacturer === m ? 'badge-info' : 'badge-neutral'}`}
-              style={{ cursor:'pointer', padding:'6px 14px', fontSize:'0.8125rem', fontWeight: manufacturer === m ? 700 : 500 }}
+              style={{ cursor: 'pointer', padding: '6px 14px', fontSize: '0.8125rem', fontWeight: manufacturer === m ? 700 : 500 }}
             >
-              {m === 'All' ? '🏭 All Companies' : m}
+              {m === 'All' ? 'All Companies' : m}
             </button>
           ))}
         </div>
       </div>
 
       <div className="card" style={{ marginBottom: 24, padding: 20 }}>
-        <div style={{ display:'flex', gap:12, alignItems:'center' }}>
-          <div className="input-icon-wrap" style={{ flex:1 }}>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <div className="input-icon-wrap" style={{ flex: 1 }}>
             <span className="material-icons icon">search</span>
             <input className="input" placeholder="Search by name or generic name…" value={query} onChange={e => setQuery(e.target.value)} />
           </div>
@@ -151,8 +203,8 @@ export default function MedicineSearch() {
         </div>
       </div>
 
-      <div className="card" style={{ padding:0 }}>
-        <div style={{ padding:'16px 24px', borderBottom:'1px solid var(--outline-variant)', display:'flex', justifyContent:'space-between' }}>
+      <div className="card" style={{ padding: 0 }}>
+        <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--outline-variant)', display: 'flex', justifyContent: 'space-between' }}>
           <span className="label-md text-muted">{filtered.length} products available</span>
         </div>
         <div className="table-wrap">
@@ -162,43 +214,49 @@ export default function MedicineSearch() {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="6" style={{ textAlign:'center', padding:40 }}>Loading catalogue...</td></tr>
-              ) : (!selectedPharmacy && userData?.role === 'customer') ? (
-                <tr><td colSpan="6" style={{ textAlign:'center', padding:60 }}>
-                  <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:12 }}>
-                    <span className="material-icons" style={{ fontSize:48, color:'var(--outline)' }}>location_on</span>
-                    <div style={{ fontWeight:600 }}>Please select a pharmacy branch to view availability</div>
-                  </div>
-                </td></tr>
+                <tr><td colSpan="6" style={{ textAlign: 'center', padding: 40 }}>Loading catalogue...</td></tr>
               ) : filtered.length === 0 ? (
-                <tr><td colSpan="6" style={{ textAlign:'center', padding:40 }}>No results found.</td></tr>
+                <tr><td colSpan="6" style={{ textAlign: 'center', padding: 40 }}>No results found.</td></tr>
               ) : filtered.map(m => {
                 const status = stockStatus(m.stockQuantity)
                 return (
                   <tr key={m._id}>
                     <td>
-                      <div style={{ fontWeight:700, fontSize:'0.9375rem' }}>{m.name}</div>
-                      <div style={{ fontSize:'0.75rem', color:'var(--on-surface-variant)', marginTop:2 }}>{m.genericName || ''}</div>
+                      <div style={{ fontWeight: 700, fontSize: '0.9375rem' }}>{m.name}</div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--on-surface-variant)', marginTop: 2 }}>{m.genericName || ''}</div>
                     </td>
                     <td>
                       {m.manufacturer
-                        ? <span style={{ fontSize:'0.8125rem', display:'flex', alignItems:'center', gap:4 }}>
-                            <span className="material-icons" style={{fontSize:13, color:'var(--outline)'}}>factory</span>
+                        ? <span style={{ fontSize: '0.8125rem', display: 'flex', alignItems: 'center', gap: 4 }}>
+                            <span className="material-icons" style={{ fontSize: 13, color: 'var(--outline)' }}>factory</span>
                             {m.manufacturer}
                           </span>
-                        : <span style={{ color:'var(--outline)' }}>—</span>
+                        : <span style={{ color: 'var(--outline)' }}>—</span>
                       }
                     </td>
-                    <td style={{ fontWeight:700, color:'var(--primary-container)' }}>৳{(m.sellPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                    <td style={{ fontWeight: 700, color: 'var(--primary-container)' }}>৳{(m.sellPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
                     <td><span className={`badge ${status.class}`}>{status.label}</span></td>
                     <td>{m.requiresPrescription ? <span className="badge badge-error">Required</span> : <span className="badge badge-success">OTC</span>}</td>
                     <td>
-                      <div style={{ display:'flex', gap:8 }}>
-                        <button className="btn btn-secondary btn-sm" disabled={m.stockQuantity === 0} onClick={() => handleAddToCart(m)}>
-                          <span className="material-icons" style={{fontSize:14}}>add_shopping_cart</span> 
-                          {m.requiresPrescription ? 'Add Rx' : 'Add'}
-                        </button>
-                        <button className="btn btn-ghost btn-sm" onClick={() => handleAddToCart(m, true)}>Buy Now</button>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {m.stockQuantity > 0 ? (
+                          <>
+                            <button className="btn btn-secondary btn-sm" onClick={() => handleAddToCart(m)}>
+                              <span className="material-icons" style={{ fontSize: 14 }}>add_shopping_cart</span>
+                              {m.requiresPrescription ? 'Add Rx' : 'Add'}
+                            </button>
+                            <button className="btn btn-ghost btn-sm" onClick={() => handleAddToCart(m, true)}>Buy Now</button>
+                          </>
+                        ) : (
+                          <button className="btn btn-primary btn-sm" onClick={() => navigate(`/preorders?medicineId=${m._id}`)}>
+                            <span className="material-icons" style={{ fontSize: 14 }}>bookmark_added</span> Preorder
+                          </button>
+                        )}
+                        {m.genericName && (
+                          <button className="btn btn-ghost btn-sm" title="Find clinical generic equivalents" onClick={() => handleViewSubstitutes(m)}>
+                            Substitutes
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -209,115 +267,63 @@ export default function MedicineSearch() {
         </div>
       </div>
 
-      {/* New Prescription Modal */}
-      {showRxModal && createPortal(
-        <div style={{ position: 'fixed', inset: 0, zIndex: 99999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div 
-            style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)' }} 
-            onClick={closeRxModal} 
-          />
-          <div style={{ 
-            position: 'relative', background: 'white', borderRadius: 12, padding: 32, 
-            width: '90%', maxWidth: 500, maxHeight: '90vh', overflowY: 'auto', 
-            zIndex: 100000, color: '#1a1c1e', boxShadow: '0 20px 40px rgba(0,0,0,0.4)'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
-              <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700 }}>Upload Prescription</h2>
-              <button 
-                onClick={closeRxModal}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#666' }}
-              >
-                <span className="material-icons">close</span>
-              </button>
+      {/* Generic Substitutes Modal */}
+      {substitutesModal && createPortal(
+        <div className="modal-overlay" onClick={() => setSubstitutesModal(null)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 560 }}>
+            <div className="section-header">
+              <h2 className="section-title">Generic Substitutes ({substitutesModal.original?.genericName})</h2>
+              <button className="btn btn-ghost btn-sm" onClick={() => setSubstitutesModal(null)}><span className="material-icons">close</span></button>
             </div>
-
-            <div style={{ textAlign: 'center' }}>
-              <input type="file" id="rx-upload-search" hidden onChange={handleFileChange} accept="image/*,application/pdf" />
-              <label htmlFor="rx-upload-search" style={{ border: prescriptionFile ? '2px solid #006c49' : '2px dashed #ddd', borderRadius: 12, padding: prescriptionFile ? 20 : 36, background: '#f8f9fa', cursor: 'pointer', display: 'block' }}>
-                {prescriptionFile ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-                    {prescriptionFile.type.startsWith('image/') ? (
-                      <img 
-                        src={URL.createObjectURL(prescriptionFile)} 
-                        alt="Rx Preview" 
-                        style={{ maxHeight: 180, maxWidth: '100%', borderRadius: 8, objectFit: 'contain', border: '1px solid #ddd' }} 
-                      />
-                    ) : (
-                      <span className="material-icons" style={{ fontSize: 56, color: '#006c49' }}>picture_as_pdf</span>
-                    )}
-                    <div>
-                      <p style={{ fontWeight: 700, color: '#1a1c1e', fontSize: '0.9375rem' }}>{prescriptionFile.name}</p>
-                      <p style={{ fontSize: '0.75rem', color: '#006c49', fontWeight: 600, marginTop: 2 }}>✓ Prescription Image Attached</p>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <span className="material-icons" style={{ fontSize: 48, color: '#00288e' }}>upload_file</span>
-                    <p style={{ marginTop: 12, fontWeight: 500, color: '#1a1c1e' }}>Click to upload prescription photo</p>
-                    <p style={{ fontSize: '0.75rem', color: '#666' }}>JPG, PNG, WEBP or PDF (Max 10MB)</p>
-                  </>
-                )}
-              </label>
-              
-              <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
-                {!prescriptionFile ? (
-                  <button 
-                    style={{ width: '100%', padding: '14px', background: '#00288e', color: 'white', border: 'none', borderRadius: 8, cursor: 'pointer', fontWeight: 600 }}
-                    onClick={() => document.getElementById('rx-upload-search').click()}
-                  >
-                    Browse Files
-                  </button>
-                ) : (
-                  <>
-                    <button 
-                      style={{ flex: 1, padding: '12px', background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', borderRadius: 8, cursor: 'pointer', fontWeight: 600 }}
-                      onClick={() => document.getElementById('rx-upload-search').click()}
-                    >
-                      Change Photo
-                    </button>
-                    <button 
-                      style={{ flex: 1.5, padding: '12px', background: '#00288e', color: 'white', border: 'none', borderRadius: 8, cursor: 'pointer', fontWeight: 600 }}
-                      onClick={() => { closeRxModal(); navigate('/checkout'); }}
-                    >
-                      Proceed to Checkout →
-                    </button>
-                  </>
-                )}
+            <p style={{ fontSize: '0.8rem', color: 'var(--on-surface-variant)', marginBottom: 12 }}>
+              {substitutesModal.clinicalDisclaimer}
+            </p>
+            {substitutesModal.substitutes?.length === 0 ? (
+              <div style={{ padding: 20, background: 'var(--surface-low)', borderRadius: 10, textAlign: 'center' }}>
+                No in-stock generic substitutes found across participating branches.
               </div>
-              
-              <button 
-                style={{ width: '100%', marginTop: 8, padding: '10px', background: 'none', border: 'none', cursor: 'pointer', color: '#666', fontWeight: 500 }}
-                onClick={closeRxModal}
-              >
-                Close
-              </button>
-            </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {substitutesModal.substitutes.map(sub => (
+                  <div key={sub._id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 12, background: 'var(--surface-low)', borderRadius: 10 }}>
+                    <div>
+                      <div style={{ fontWeight: 700 }}>{sub.name}</div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--on-surface-variant)' }}>
+                        {sub.pharmacy?.name || 'Branch'} · Stock: {sub.stockQuantity} · ৳{sub.sellPrice}
+                      </div>
+                    </div>
+                    <button className="btn btn-secondary btn-sm" onClick={() => { handleAddToCart(sub); setSubstitutesModal(null) }}>
+                      Add Substitute
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>,
         document.body
       )}
 
-      {/* Floating active prescription indicator for customer */}
-      {prescriptionFile && (
-        <div style={{ 
-          position: 'fixed', bottom: 24, right: 24, zIndex: 9999, 
-          background: 'var(--surface-lowest)', border: '2px solid var(--primary)', 
-          borderRadius: 14, padding: '14px 20px', boxShadow: 'var(--shadow-modal)', 
-          display: 'flex', alignItems: 'center', gap: 14, animation: 'fadeUp 0.3s ease'
-        }}>
-          <div style={{ width: 40, height: 40, borderRadius: 10, background: 'var(--secondary-fixed)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <span className="material-icons" style={{ color: 'var(--secondary)', fontSize: 22 }}>task</span>
-          </div>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: '0.875rem', color: 'var(--on-surface)' }}>
-              Rx Attached: {prescriptionFile.name.length > 20 ? prescriptionFile.name.slice(0, 18) + '...' : prescriptionFile.name}
+      {/* New Prescription Modal */}
+      {showRxModal && createPortal(
+        <div style={{ position: 'fixed', inset: 0, zIndex: 99999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)' }} onClick={() => setShowRxModal(false)} />
+          <div style={{ position: 'relative', background: 'white', borderRadius: 12, padding: 32, width: '90%', maxWidth: 500, zIndex: 100000 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+              <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700 }}>Upload Prescription</h2>
+              <button onClick={() => setShowRxModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}><span className="material-icons">close</span></button>
             </div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--on-surface-variant)' }}>Ready to attach to order</div>
+            <input type="file" id="rx-upload-search" hidden onChange={handleFileChange} accept="image/*,application/pdf" />
+            <label htmlFor="rx-upload-search" style={{ border: '2px dashed #ddd', borderRadius: 12, padding: 32, background: '#f8f9fa', cursor: 'pointer', display: 'block', textAlign: 'center' }}>
+              <span className="material-icons" style={{ fontSize: 48, color: '#00288e' }}>upload_file</span>
+              <p style={{ marginTop: 12, fontWeight: 500 }}>{prescriptionFile ? `✓ ${prescriptionFile.name}` : 'Click to upload prescription photo'}</p>
+            </label>
+            <button className="btn btn-primary w-full" style={{ marginTop: 16, justifyContent: 'center' }} onClick={() => { setShowRxModal(false); navigate('/checkout') }}>
+              Proceed to Checkout →
+            </button>
           </div>
-          <button className="btn btn-primary btn-sm" onClick={() => navigate('/checkout')}>
-            Checkout →
-          </button>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

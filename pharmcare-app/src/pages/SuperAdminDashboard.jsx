@@ -48,20 +48,21 @@ export default function SuperAdminDashboard() {
         console.warn(`Dashboard fetch failed: ${res.status}`, data);
       }
 
-      // Fetch recent users
-      const userRes = await fetch('/api/users', {
+      // Fetch recent audit logs (falls back to recent users if empty)
+      const auditRes = await fetch('/api/audit-logs?limit=5', {
         headers: { 'Authorization': `Bearer ${token}` }
       })
-      const users = await userRes.json()
-      if (userRes.ok && Array.isArray(users)) {
-        const activity = users.slice(0, 4).map(u => ({
-          action: `New user registered: ${u.name}`,
-          user: 'System Admin',
-          time: new Date(u.createdAt).toLocaleDateString(),
-          icon: 'person_add',
-          color: 'var(--primary-container)'
-        }))
-        setRecentActivity(activity)
+      if (auditRes.ok) {
+        const auditData = await auditRes.json()
+        if (Array.isArray(auditData.logs) && auditData.logs.length > 0) {
+          setRecentActivity(auditData.logs.map(l => ({
+            action: l.resourceLabel,
+            user: `${l.actorName} (${l.actorRole})`,
+            time: new Date(l.createdAt).toLocaleString(),
+            icon: l.status === 'Failed' ? 'error' : l.status === 'Warning' ? 'warning' : 'history',
+            color: l.status === 'Failed' ? 'var(--error)' : 'var(--primary-container)'
+          })))
+        }
       }
     } catch (err) {
       console.error('Fetch dashboard error:', err)
@@ -71,10 +72,33 @@ export default function SuperAdminDashboard() {
     }
   }
 
-  const handleUpdateSettings = (e) => {
+  const handleUpdateSettings = async (e) => {
     e.preventDefault()
-    setShowSettingsModal(false)
-    alert('Admin credentials and settings updated successfully!')
+    try {
+      const token = localStorage.getItem('token')
+      const userData = JSON.parse(localStorage.getItem('userData') || '{}')
+      if (!userData?._id) return alert('Admin user ID missing')
+      const payload = { name: adminSettings.name, email: adminSettings.email }
+      if (adminSettings.password && adminSettings.password.length >= 6) {
+        payload.password = adminSettings.password
+      }
+      const res = await fetch(`/api/users/${userData._id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify(payload)
+      })
+      const updated = await res.json()
+      if (res.ok) {
+        localStorage.setItem('userData', JSON.stringify({ ...userData, name: updated.name, email: updated.email }))
+        setShowSettingsModal(false)
+        setAdminSettings(prev => ({ ...prev, password: '' }))
+        alert('Admin credentials updated in database!')
+      } else {
+        alert(updated.message || 'Failed to update settings')
+      }
+    } catch {
+      alert('Connection error')
+    }
   }
 
   return (

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useCallback, useState, useEffect } from 'react'
 import { useRole } from '../context/RoleContext'
 
 const statusBadge = { 'Delivered': 'badge-success', 'Accepted': 'badge-info', 'Requested': 'badge-warning', 'Rejected': 'badge-error' }
@@ -13,7 +13,7 @@ export default function SupplierPurchaseOrders() {
   const [showModal, setShowModal] = useState(false)
   const [form, setForm] = useState({ pharmacy: '', items: '', value: '', priority: 'Standard' })
 
-  const fetchOrders = async () => {
+  const fetchOrders = useCallback(async () => {
     try {
       setLoading(true)
       const res = await fetch('/api/suppliers/orders', {
@@ -51,11 +51,11 @@ export default function SupplierPurchaseOrders() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [userData?.token])
 
   useEffect(() => {
     fetchOrders()
-  }, [userData])
+  }, [fetchOrders, userData])
 
   const filtered = filter === 'All' ? orderList : orderList.filter(o => o.status === filter)
 

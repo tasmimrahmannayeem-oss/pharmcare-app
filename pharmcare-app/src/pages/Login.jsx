@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useRole } from '../context/RoleContext'
 import './Login.css'
@@ -12,7 +12,7 @@ export default function Login() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [showPassword, setShowPassword] = useState(false)
-  const [isSandbox, setIsSandbox] = useState(false)
+
 
   const roleMap = {
     superadmin: 'Super Admin',
@@ -20,7 +20,9 @@ export default function Login() {
     pharmacist: 'Pharmacist',
     assistant: 'Store Assistant',
     customer: 'Customer',
-    supplier: 'Supplier'
+    supplier: 'Supplier',
+    rider: 'Delivery Rider',
+    doctor: 'Doctor'
   }
 
 
@@ -49,14 +51,10 @@ export default function Login() {
 
           const dest = {
             superadmin: '/superadmin', owner: '/admin', pharmacist: '/prescriptions',
-            assistant: '/pos', customer: '/home', supplier: '/supplier/dashboard'
+            assistant: '/pos', customer: '/home', supplier: '/supplier/dashboard', doctor: '/doctor/dashboard', rider: '/deliveries'
           }
           navigate(dest[backToFrontRole] || '/home')
         } else {
-          if (data.message?.includes('ETIMEDOUT') || data.message?.includes('ECONNREFUSED') || data.message?.includes('querySrv')) {
-            console.warn('Database connection failed, falling back to Sandbox Mode:', data.message);
-            throw new Error('Database connection failed');
-          }
           setError(data.message || 'Login failed')
         }
       } else if (tab === 'register') {
@@ -112,25 +110,8 @@ export default function Login() {
           setError(data.message || 'Failed to reset password')
         }
       }
-    } catch (err) {
-      console.error('Backend connection failed, returning simulated UI login:', err)
-      setIsSandbox(true)
-
-      let simRole = form.role || 'customer'
-      if (form.email.includes('admin')) simRole = 'superadmin'
-      else if (form.email.includes('owner')) simRole = 'owner'
-      else if (form.email.includes('pharm')) simRole = 'pharmacist'
-      else if (form.email.includes('supp')) simRole = 'supplier'
-
-      setRole(simRole, {
-        name: form.name || 'Demo User',
-        email: form.email || `${simRole}@spmis.com`,
-        role: roleMap[simRole] || 'Customer',
-        assignedPharmacy: null
-      })
-      const dest = { superadmin: '/superadmin', owner: '/admin', pharmacist: '/prescriptions', assistant: '/pos', customer: '/home', supplier: '/supplier/dashboard' }
-
-      setTimeout(() => navigate(dest[simRole] || '/home'), 100)
+    } catch {
+      setError('Unable to reach the server. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -275,13 +256,6 @@ export default function Login() {
             </div>
           )}
 
-          {isSandbox && (
-            <div className="tab-notice warning">
-              <span className="material-icons">science</span>
-              <div><strong>Sandbox Mode:</strong> Server offline. Using simulated test credentials.</div>
-            </div>
-          )}
-
           {error && (
             <div className="tab-notice error">
               <span className="material-icons">error</span>
@@ -357,6 +331,7 @@ export default function Login() {
                     { key: 'customer', icon: 'person', label: 'Customer' },
                     { key: 'assistant', icon: 'storefront', label: 'Assistant' },
                     { key: 'pharmacist', icon: 'medical_services', label: 'Pharmacist' },
+                    { key: 'doctor', icon: 'medical_information', label: 'Doctor' },
                     { key: 'owner', icon: 'admin_panel_settings', label: 'Owner' },
                     { key: 'supplier', icon: 'local_shipping', label: 'Supplier' },
                     { key: 'superadmin', icon: 'supervisor_account', label: 'Super Admin' },

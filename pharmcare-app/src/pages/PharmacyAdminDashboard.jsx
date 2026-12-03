@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import { useState, useEffect } from 'react'
+import { useCallback, useState, useEffect } from 'react'
 import { useRole } from '../context/RoleContext'
 
 export default function PharmacyAdminDashboard() {
@@ -17,13 +17,7 @@ export default function PharmacyAdminDashboard() {
     branch: null  // full branch object from API
   })
 
-  useEffect(() => {
-    if (userData?.token) {
-      fetchAllData()
-    }
-  }, [userData?.assignedPharmacy, userData?.token])
-
-  const fetchAllData = async () => {
+  const fetchAllData = useCallback(async () => {
     try {
       setLoading(true)
       const token = userData?.token || localStorage.getItem('token')
@@ -129,7 +123,13 @@ export default function PharmacyAdminDashboard() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [userData.assignedPharmacy, userData?.token])
+
+  useEffect(() => {
+    if (userData?.token) {
+      fetchAllData()
+    }
+  }, [fetchAllData, userData.assignedPharmacy, userData?.token])
 
   const alerts = [
     { 

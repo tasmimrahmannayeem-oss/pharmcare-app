@@ -8,7 +8,7 @@ const userSchema = new mongoose.Schema({
   role: { 
     type: String, 
     required: true,
-    enum: ['Super Admin', 'Pharmacy Owner', 'Pharmacist', 'Store Assistant', 'Customer', 'Supplier'],
+    enum: ['Super Admin', 'Pharmacy Owner', 'Pharmacist', 'Store Assistant', 'Customer', 'Supplier', 'Doctor', 'Delivery Rider'],
     default: 'Customer'
   },
   phone: { type: String },

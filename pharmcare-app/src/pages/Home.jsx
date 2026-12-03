@@ -16,6 +16,7 @@ export default function Home() {
   const navigate = useNavigate()
   const { addToCart, selectedPharmacy, setPrescriptionFile, prescriptionFile } = useCart()
   const [featured, setFeatured] = useState([])
+  const [sponsoredBanners, setSponsoredBanners] = useState([])
   const [loading, setLoading] = useState(true)
   const [showRxModal, setShowRxModal] = useState(false)
 
@@ -38,10 +39,30 @@ export default function Home() {
       })
       .catch(err => console.error('Error fetching featured:', err))
       .finally(() => setLoading(false))
+
+    // Fetch approved non-Rx sponsored banners
+    if (token) {
+      fetch('/api/ads/active', { headers: { 'Authorization': `Bearer ${token}` } })
+        .then(r => r.ok ? r.json() : [])
+        .then(ads => {
+          if (Array.isArray(ads)) {
+            const banners = ads.filter(a => a.type === 'banner').slice(0, 2)
+            setSponsoredBanners(banners)
+            banners.forEach(b => {
+              fetch(`/api/ads/${b._id}/track`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                body: JSON.stringify({ eventType: 'impression' })
+              }).catch(() => {})
+            })
+          }
+        })
+        .catch(() => {})
+    }
   }, [selectedPharmacy])
 
   return (
-    <div className="fade-up">
+    <div className="fade-up" aria-busy={loading}>
       {/* Hero banner */}
       <div className="home-hero">
         <div className="home-hero-bg-circle1" />
@@ -76,6 +97,41 @@ export default function Home() {
           ))}
         </div>
       </div>
+
+      {/* Sponsored Promotions (Clearly labeled, non-Rx only) */}
+      {sponsoredBanners.length > 0 && (
+        <div style={{ marginBottom: 28, display: 'grid', gridTemplateColumns: sponsoredBanners.length > 1 ? '1fr 1fr' : '1fr', gap: 16 }}>
+          {sponsoredBanners.map(ad => (
+            <div key={ad._id} className="card" style={{ borderLeft: '4px solid #f59e0b', background: 'linear-gradient(135deg, #fffbeb, #ffffff)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                  <span className="badge badge-warning">Sponsored</span>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--on-surface-variant)' }}>{ad.pharmacy?.name || 'Partner Pharmacy'}</span>
+                </div>
+                <div style={{ fontWeight: 800, fontSize: '1rem' }}>{ad.bannerHeadline || ad.title}</div>
+                {ad.bannerDescription && <div style={{ fontSize: '0.825rem', color: 'var(--on-surface-variant)', marginTop: 2 }}>{ad.bannerDescription}</div>}
+              </div>
+              <button className="btn btn-primary btn-sm" onClick={() => {
+                const token = localStorage.getItem('token')
+                sessionStorage.setItem('attributedCampaignId', ad._id)
+                fetch(`/api/ads/${ad._id}/track`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                  body: JSON.stringify({ eventType: 'click' })
+                }).catch(() => {})
+                if (ad.medicine) {
+                  addToCart(ad.medicine)
+                  navigate('/checkout')
+                } else {
+                  navigate('/catalogue')
+                }
+              }}>
+                {ad.ctaLabel || 'Explore'}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Categories */}
       <div className="section-header">

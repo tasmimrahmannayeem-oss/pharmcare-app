@@ -26,7 +26,7 @@ export default function PharmacySelectModal({ isOpen, onClose }) {
       } else {
         setError(data.message || 'Failed to fetch pharmacies')
       }
-    } catch (err) {
+    } catch {
       setError('Connection error')
     } finally {
       setLoading(false)

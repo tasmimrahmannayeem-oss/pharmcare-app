@@ -1,17 +1,15 @@
-import { useState, useEffect } from 'react'
+import { Suspense, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import Sidebar from './Sidebar'
 import TopBar from './TopBar'
 
 export default function AppLayout() {
   const [isCollapsed, setIsCollapsed] = useState(false)
-  const [isMobileOpen, setIsMobileOpen] = useState(false)
+  const [drawerLocation, setDrawerLocation] = useState(null)
   const location = useLocation()
 
-  // Close mobile drawer when route changes
-  useEffect(() => {
-    setIsMobileOpen(false)
-  }, [location.pathname])
+  const isMobileOpen = drawerLocation === location
+  if (drawerLocation && !isMobileOpen) setDrawerLocation(null)
 
   return (
     <div className={`app-shell ${isCollapsed ? 'collapsed' : ''}`}>
@@ -19,7 +17,7 @@ export default function AppLayout() {
       {isMobileOpen && (
         <div 
           className="sidebar-backdrop"
-          onClick={() => setIsMobileOpen(false)}
+          onClick={() => setDrawerLocation(null)}
         />
       )}
 
@@ -27,15 +25,17 @@ export default function AppLayout() {
         isCollapsed={isCollapsed} 
         toggleCollapse={() => setIsCollapsed(!isCollapsed)} 
         isMobileOpen={isMobileOpen}
-        closeMobile={() => setIsMobileOpen(false)}
+        closeMobile={() => setDrawerLocation(null)}
       />
 
       <div className="app-content">
         <TopBar 
-          toggleMobileSidebar={() => setIsMobileOpen(prev => !prev)} 
+          toggleMobileSidebar={() => setDrawerLocation(isMobileOpen ? null : location)}
         />
         <main className="page-main fade-up">
-          <Outlet />
+          <Suspense fallback={<p role="status">Loading page?</p>}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

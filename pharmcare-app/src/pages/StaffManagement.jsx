@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useCallback, useState, useEffect } from 'react'
 import { useRole } from '../context/RoleContext'
 import { exportToCSV } from '../utils/csvExport'
 
@@ -13,13 +13,7 @@ export default function StaffManagement() {
     name: '', email: '', phone: '', role: 'Pharmacist', password: 'temp123'
   })
 
-  useEffect(() => {
-    if (userData?.token) {
-      fetchStaff()
-    }
-  }, [userData?.assignedPharmacy, userData?.token])
-
-  const fetchStaff = async () => {
+  const fetchStaff = useCallback(async () => {
     try {
       setLoading(true)
       const token = userData?.token || localStorage.getItem('token')
@@ -37,7 +31,7 @@ export default function StaffManagement() {
             const profile = await profileRes.json()
             ownerPharmacyId = profile.assignedPharmacy?._id || profile.assignedPharmacy
           }
-        } catch (_) {}
+        } catch (error) { console.error(error) }
       }
 
       const res = await fetch('/api/users', {
@@ -59,7 +53,13 @@ export default function StaffManagement() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [userData._id, userData?.assignedPharmacy, userData?.role, userData?.token])
+
+  useEffect(() => {
+    if (userData?.token) {
+      fetchStaff()
+    }
+  }, [fetchStaff, userData.assignedPharmacy, userData?.token])
 
   const handleExport = () => {
     const headers = ['Name', 'Role', 'Workplace', 'Email', 'Phone', 'Joined']
@@ -103,7 +103,7 @@ export default function StaffManagement() {
         const err = await res.json()
         alert(err.message || 'Error saving staff')
       }
-    } catch (err) {
+    } catch {
       alert('Error connecting to server')
     }
   }
@@ -129,7 +129,7 @@ export default function StaffManagement() {
       })
       if (res.ok) fetchStaff()
       else alert('Failed to delete staff member')
-    } catch (err) { alert('Connection error') }
+    } catch { alert('Connection error') }
   }
 
   const filtered = team.filter(s => {
@@ -277,6 +277,7 @@ export default function StaffManagement() {
                 <select className="input" value={formData.role} onChange={e => setFormData({...formData, role: e.target.value})}>
                   <option value="Pharmacist">Pharmacist</option>
                   <option value="Store Assistant">Store Assistant</option>
+                    <option value="Delivery Rider">Delivery Rider</option>
                   <option value="Pharmacy Owner">Pharmacy Owner</option>
                 </select>
               </div>

@@ -9,9 +9,8 @@ router.get('/', authorize('Super Admin', 'Pharmacy Owner'), userController.getUs
 router.get('/pending', authorize('Super Admin', 'Pharmacy Owner'), userController.getPendingUsers);
 router.get('/:id', userController.getUserById);
 router.patch('/:id', userController.updateUser);
-router.delete('/:id', userController.deleteUser);
-// Reset user password (Super Admin only)
+router.patch('/:id/approve', authorize('Super Admin', 'Pharmacy Owner'), userController.approveUser);
+router.delete('/:id', authorize('Super Admin', 'Pharmacy Owner'), userController.deleteUser);
 router.patch('/:id/password', authorize('Super Admin'), userController.resetUserPassword);
-
 
 module.exports = router;

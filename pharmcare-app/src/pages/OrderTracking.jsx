@@ -1,3 +1,4 @@
+import PrescriptionAttachment from '../components/PrescriptionAttachment'
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import InvoiceModal from '../components/InvoiceModal'
@@ -42,24 +43,26 @@ export default function OrderTracking() {
     }
   }
 
-  const handlePay = async (orderId) => {
-    try {
-      const res = await fetch(`/api/orders/${orderId}/confirm`, {
-        method: 'PATCH',
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`,
-          'Content-Type': 'application/json'
-        }
-      })
-      if (res.ok) {
-        alert('Payment simulated successfully! Status updated.')
-        fetchOrders()
-      } else {
-        alert('Payment failed')
-      }
-    } catch {
-      alert('Connection error')
+  const orderAction = async (order, action) => {
+    let payload
+    if (action === 'return') {
+      const reason = window.prompt('Why are you requesting a full-order return?')
+      if (!reason?.trim()) return
+      payload = { reason }
     }
+    if (action === 'cancel' && !window.confirm('Cancel this order?')) return
+    try {
+      const route = action === 'pay' ? '/api/payments/' + order._id : '/api/orders/' + order._id + '/' + action
+      const res = await fetch(route, {
+        method: action === 'cancel' ? 'DELETE' : action === 'confirm' ? 'PATCH' : 'POST',
+        headers: { Authorization: 'Bearer ' + localStorage.getItem('token'), 'Content-Type': 'application/json' },
+        body: payload ? JSON.stringify(payload) : undefined
+      })
+      const result = await res.json()
+      if (!res.ok) throw new Error(result.message)
+      if (result.checkoutUrl) window.location.assign(result.checkoutUrl)
+      else await fetchOrders()
+    } catch (err) { alert(err.message) }
   }
 
   return (
@@ -79,8 +82,7 @@ export default function OrderTracking() {
           </div>
         ) : items.map(o => {
           const currentStep = statusSteps[o.status] ?? 0;
-          const rxImg = o.prescriptionImage;
-          const rxUrl = rxImg ? (rxImg.startsWith('data:') || rxImg.startsWith('http') ? rxImg : `/api/uploads/${rxImg.replace(/\\/g, '/').replace(/^uploads\//, '')}`) : null;
+          const rxUrl = o.prescriptionImage
 
           return (
             <div key={o._id} className="card">
@@ -114,8 +116,11 @@ export default function OrderTracking() {
                         View Rx
                       </button>
                     )}
+                    {['Pending', 'Confirmed', 'Being Processed'].includes(o.status) && <button className="btn btn-ghost btn-sm" onClick={() => orderAction(o, 'cancel')}>Cancel order</button>}
+                    {o.status === 'Delivered' && !o.returnRequest?.status && <button className="btn btn-ghost btn-sm" onClick={() => orderAction(o, 'return')}>Request return</button>}
+                    {o.returnRequest?.status && <span>Return {o.returnRequest.status}{o.returnRequest.refundDue > 0 && ' · Refund due ৳' + o.returnRequest.refundDue}</span>}
                     {o.status === 'Pending' && (
-                      <button className="btn btn-primary btn-sm" onClick={() => handlePay(o._id)}>Pay Now</button>
+                      <button className="btn btn-primary btn-sm" onClick={() => orderAction(o, ['Cash on Delivery', 'Cash'].includes(o.paymentMethod) ? 'confirm' : 'pay')}>{['Cash on Delivery', 'Cash'].includes(o.paymentMethod) ? 'Confirm order' : 'Pay online'}</button>
                     )}
                     {['Confirmed', 'Being Processed', 'Dispatched', 'Delivered'].includes(o.status) && (
                       <button className="btn btn-ghost btn-sm" onClick={() => setShowInvoice(o)}>
@@ -185,11 +190,7 @@ export default function OrderTracking() {
             </div>
 
             <div style={{ borderRadius:10, overflow:'hidden', border:'1px solid var(--outline-variant)', background:'#f8fafc', padding:8, display:'flex', justifyContent:'center' }}>
-              <img 
-                src={viewRxImage} 
-                alt="Prescription Copy" 
-                style={{ width:'100%', borderRadius:6, maxHeight:360, objectFit:'contain', display:'block' }} 
-              />
+              <PrescriptionAttachment source={viewRxImage} />
             </div>
 
             <div style={{ marginTop:16, display:'flex', justifyContent:'space-between', alignItems:'center' }}>

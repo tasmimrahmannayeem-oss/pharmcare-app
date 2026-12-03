@@ -1,5 +1,7 @@
+import PrescriptionAttachment from '../components/PrescriptionAttachment'
 import { useParams, useNavigate } from 'react-router-dom'
-import { useState, useEffect } from 'react'
+import { useCallback, useState, useEffect } from 'react'
+import ClinicalSafetyBanner from '../components/ClinicalSafetyBanner'
 
 export default function PrescriptionVerification() {
   const { id } = useParams()
@@ -7,12 +9,12 @@ export default function PrescriptionVerification() {
   const [order, setOrder] = useState(null)
   const [loading, setLoading] = useState(true)
   const [notes, setNotes] = useState('')
+  const [clinicalResult, setClinicalResult] = useState(null)
+  const [checkingSafety, setCheckingSafety] = useState(false)
+  const [clinicalDecision, setClinicalDecision] = useState('')
+  const [clinicalNote, setClinicalNote] = useState('')
 
-  useEffect(() => {
-    fetchOrder()
-  }, [id])
-
-  const fetchOrder = async () => {
+  const fetchOrder = useCallback(async () => {
     try {
       setLoading(true)
       const token = localStorage.getItem('token')
@@ -21,12 +23,35 @@ export default function PrescriptionVerification() {
       })
       const data = await res.json()
       setOrder(data)
+      if (data?.medicines?.length > 0) {
+        setCheckingSafety(true)
+        const safetyRes = await fetch('/api/clinical/check-interactions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+          },
+          body: JSON.stringify({
+            medicineIds: data.medicines.map(m => m.medicine?._id || m.medicine).filter(Boolean),
+            customerId: data.customer?._id || data.customer || null
+          })
+        })
+        if (safetyRes.ok) {
+          setClinicalResult(await safetyRes.json())
+        }
+        setCheckingSafety(false)
+      }
     } catch (err) {
       console.error('Fetch order error:', err)
+      setCheckingSafety(false)
     } finally {
       setLoading(false)
     }
-  }
+  }, [id])
+
+  useEffect(() => {
+    fetchOrder()
+  }, [fetchOrder, id])
 
   const handleVerify = async (action) => {
     try {
@@ -37,7 +62,12 @@ export default function PrescriptionVerification() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({ action, note: notes })
+        body: JSON.stringify({
+          action,
+          note: notes,
+          clinicalDecision: clinicalDecision || (action === 'Approve' ? 'Approved After Review' : 'Rejected'),
+          clinicalNote
+        })
       })
       if (res.ok) {
         alert(`Prescription ${action === 'Approve' ? 'Approved' : 'Rejected'} successfully!`)
@@ -46,7 +76,7 @@ export default function PrescriptionVerification() {
         const err = await res.json()
         alert(`Error: ${err.message}`)
       }
-    } catch (err) {
+    } catch {
       alert('Error connecting to server')
     }
   }
@@ -102,37 +132,7 @@ export default function PrescriptionVerification() {
               <div style={{ fontFamily:'var(--font-headline)', fontSize:'1.25rem', fontWeight:800, color:'var(--primary-container)' }}>{mainMedicine.name}</div>
               <div style={{ color:'var(--on-surface-variant)', marginTop:4 }}>{order.medicines[0]?.quantity} Units · ID: {mainMedicine._id?.slice(-6).toUpperCase()}</div>
             </div>
-            {order.prescriptionImage && (() => {
-              const imgVal = order.prescriptionImage;
-              let imageUrl = imgVal;
-              if (!imgVal.startsWith('data:') && !imgVal.startsWith('http')) {
-                const normalised = imgVal.replace(/\\/g, '/');
-                const relativePath = normalised.startsWith('uploads/')
-                  ? normalised.slice('uploads/'.length)
-                  : normalised;
-                imageUrl = `/api/uploads/${relativePath}`;
-              }
-              return (
-                <div style={{ marginTop: 16 }}>
-                  <div style={{ fontSize: '0.8125rem', color: 'var(--primary)', marginBottom: 8, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span className="material-icons" style={{ fontSize: 18 }}>attach_file</span>
-                    Prescription Copy Uploaded by Customer
-                  </div>
-                  <a href={imageUrl} target="_blank" rel="noopener noreferrer" style={{ display: 'block' }}>
-                    <img
-                      src={imageUrl}
-                      alt="Prescription"
-                      onError={e => { e.target.style.display='none'; if (e.target.nextSibling) e.target.nextSibling.style.display='flex'; }}
-                      style={{ width: '100%', borderRadius: 8, maxHeight: 380, objectFit: 'contain', background: 'var(--surface-low)', border: '1.5px solid var(--primary-fixed)', cursor: 'zoom-in', boxShadow: '0 4px 12px rgba(0,0,0,0.06)' }}
-                    />
-                  </a>
-                  <div style={{ display: 'none', alignItems: 'center', gap: 8, padding: '12px 14px', background: '#fef3c7', border: '1px solid #fde68a', borderRadius: 8, fontSize: '0.8125rem', color: '#92400e', marginTop: 8 }}>
-                    <span className="material-icons" style={{ fontSize: 18 }}>broken_image</span>
-                    Could not load prescription image. <a href={imageUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 700, color: '#b45309' }}>Open directly →</a>
-                  </div>
-                </div>
-              );
-            })()}
+            <PrescriptionAttachment source={order.prescriptionImage} />
             <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:10, marginTop:16 }}>
               {[['Total Items', order.medicines.length],['Total Amount', `৳${order.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`],['Order Date', new Date(order.createdAt).toLocaleDateString()]].map(([l,v]) => (
                 <div key={l} style={{ background:'var(--surface-low)', borderRadius:'var(--radius-sm)', padding:'10px 12px' }}>
@@ -146,6 +146,16 @@ export default function PrescriptionVerification() {
 
         {/* Right: Verification panel */}
         <div style={{ display:'flex', flexDirection:'column', gap:20 }}>
+          <ClinicalSafetyBanner
+            clinicalResult={clinicalResult}
+            loading={checkingSafety}
+            showDecisionControls={!!clinicalResult?.requiresPharmacistReview}
+            decision={clinicalDecision}
+            setDecision={setClinicalDecision}
+            decisionNote={clinicalNote}
+            setDecisionNote={setClinicalNote}
+          />
+
           <div className="card" style={{ border:'2px solid var(--secondary-fixed)' }}>
             <h3 className="title-md" style={{ marginBottom:16, display:'flex', alignItems:'center', gap:8 }}>
               <span className="material-icons" style={{ color:'var(--secondary)', fontSize:20 }}>fact_check</span>

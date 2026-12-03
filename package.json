@@ -4,10 +4,11 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "start": "node server.js",
+    "start": "node backend/server.js",
     "dev": "node dev-all.js",
     "seed": "node seed.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test backend/test/*.test.js",
+    "test:e2e": "npm --prefix pharmcare-app run build && node --test backend/e2e/*.test.js"
   },
   "keywords": [],
   "author": "",
@@ -24,6 +25,8 @@
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
-    "mongodb-memory-server": "^11.0.1"
+    "docx": "^9.16.2",
+    "mongodb-memory-server": "^11.0.1",
+    "playwright-core": "^1.65.2"
   }
 }
